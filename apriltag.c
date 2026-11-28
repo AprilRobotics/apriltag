@@ -832,23 +832,22 @@ static void refine_edges(apriltag_detector_t *td, image_u8_t *im_orig, struct qu
 
                 double x1 = x0 + (n + grange)*nx - delta;
                 double y1 = y0 + (n + grange)*ny - delta;
-                double x1i_d, y1i_d, a1, b1;
-                a1 = modf(x1, &x1i_d);
-                b1 = modf(y1, &y1i_d);
-                int x1i = x1i_d, y1i = y1i_d;
+                // same as modf(): truncation, then the exact fractional part
+                int x1i = (int) x1, y1i = (int) y1;
 
                 if (x1i < 0 || x1i + 1 >= im_orig->width || y1i < 0 || y1i + 1 >= im_orig->height)
                     continue;
 
+                double a1 = x1 - x1i, b1 = y1 - y1i;
+
                 double x2 = x0 + (n - grange)*nx - delta;
                 double y2 = y0 + (n - grange)*ny - delta;
-                double x2i_d, y2i_d, a2, b2;
-                a2 = modf(x2, &x2i_d);
-                b2 = modf(y2, &y2i_d);
-                int x2i = x2i_d, y2i = y2i_d;
+                int x2i = (int) x2, y2i = (int) y2;
 
                 if (x2i < 0 || x2i + 1 >= im_orig->width || y2i < 0 || y2i + 1 >= im_orig->height)
                     continue;
+
+                double a2 = x2 - x2i, b2 = y2 - y2i;
 
                 // interpolate
                 double g1 = (1 - a1) * (1 - b1) * im_orig->buf[y1i*im_orig->stride + x1i] +
