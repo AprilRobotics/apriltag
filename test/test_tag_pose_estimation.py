@@ -92,7 +92,7 @@ def main():
             print(f"      [{R[0,0]:f}, {R[0,1]:f}, {R[0,2]:f}]")
             print(f"      [{R[1,0]:f}, {R[1,1]:f}, {R[1,2]:f}]")
             print(f"      [{R[2,0]:f}, {R[2,1]:f}, {R[2,2]:f}]")
-            print(f"    Reprojection error: {err:f}")
+            print(f"    Object-space error (m^2): {err:f}")
 
             # Check if pose estimation was successful
             if err < 1.0:  # Assume error less than 1.0 means success
