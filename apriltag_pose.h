@@ -18,9 +18,9 @@ typedef struct {
 } apriltag_detection_info_t;
 
 /**
- * This struct holds the transformation from the camera optical frame to
- * the April tag frame. The pose refers to the position of the tag within
- * the camera frame.
+ * This pose transforms points from the AprilTag frame to the camera optical
+ * frame: p_camera = R * p_tag + t. The vector t is the tag origin expressed
+ * in the camera optical frame.
  */
 typedef struct {
     matd_t* R; // Rotation matrix 3x3 of doubles.

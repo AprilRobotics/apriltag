@@ -68,3 +68,5 @@ Returns a dictionary containing:
 - 'error': The object-space error after the iteration process, representing 
   the sum of squared reprojection errors between observed and  estimated points 
   in object space. A lower value indicates a better pose estimate.
+
+For a 3x1 point p_tag in the tag frame, its camera coordinates are R @ p_tag + t.
