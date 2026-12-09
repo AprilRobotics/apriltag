@@ -12,14 +12,10 @@ SYNOPSIS
 
     detections = detector.detect(image)
     if detections:
-        # Estimate pose for the first detected tag
-        # tagsize is the physical size of the tag in meters
-        # fx, fy are focal lengths in pixels
-        # cx, cy are principal point coordinates in pixels
-        pose = detector.estimate_tag_pose(detections[0], 
-                                         tagsize=0.16,     # 16cm tag
-                                         fx=600, fy=600, # focal lengths
-                                         cx=320, cy=240) # principal point
+        tagsize = 0.16       # physical tag size in meters
+        fx, fy = 600, 600    # focal lengths in pixels
+        cx, cy = 320, 240    # principal point in pixels
+        pose = detector.estimate_tag_pose(detections[0], tagsize, fx, fy, cx, cy)
         print("Rotation matrix R:\n", pose['R'])
         print("Translation vector t:", pose['t'])
         print("Reprojection error:", pose['error'])
