@@ -18,9 +18,9 @@ typedef struct {
 } apriltag_detection_info_t;
 
 /**
- * This struct holds the transformation from the camera optical frame to
- * the April tag frame. The pose refers to the position of the tag within
- * the camera frame.
+ * This pose transforms points from the AprilTag frame to the camera optical
+ * frame: p_camera = R * p_tag + t. The vector t is the tag origin expressed
+ * in the camera optical frame.
  */
 typedef struct {
     matd_t* R; // Rotation matrix 3x3 of doubles.
@@ -70,7 +70,9 @@ void estimate_tag_pose_orthogonal_iteration(
  * This method is an easier to use interface to estimate_tag_pose_orthogonal_iteration.
  *
  * @outparam pose 
- * @return Object-space error of returned pose.
+ * @return Sum of squared distances from the transformed tag corners to the
+ *         viewing lines of their detected image corners, in squared tag-size
+ *         units (e.g. square meters if tagsize is in meters).
  */
 double estimate_tag_pose(apriltag_detection_info_t* info, apriltag_pose_t* pose);
 

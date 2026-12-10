@@ -175,7 +175,7 @@ int main(int argc, char *argv[]) {
                MATD_EL(pose.R, 1, 0), MATD_EL(pose.R, 1, 1), MATD_EL(pose.R, 1, 2));
         printf("      [%f, %f, %f]\n", 
                MATD_EL(pose.R, 2, 0), MATD_EL(pose.R, 2, 1), MATD_EL(pose.R, 2, 2));
-        printf("    Reprojection error: %f\n", err);
+        printf("    Object-space error (m^2): %f\n", err);
 
         // Check if pose estimation was successful
         if (pose.R != NULL && pose.t != NULL && err < 1.0) { // Assume error less than 1.0 means success
