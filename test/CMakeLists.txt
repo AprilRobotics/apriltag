@@ -49,3 +49,22 @@ endif()
 
 add_test(NAME test_quick_decode COMMAND test_quick_decode)
 
+# apriltag_bench: reproducible speed and accuracy benchmark on generated scenes
+add_executable(apriltag_bench apriltag_bench.c)
+target_link_libraries(apriltag_bench ${PROJECT_NAME})
+if(CMAKE_COMPILER_IS_GNUCC OR (CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT MSVC))
+    # the scene generator must give bit-identical images on all platforms
+    target_compile_options(apriltag_bench PRIVATE -ffp-contract=off)
+endif()
+
+# The benchmark scenes must be bit-identical on every platform
+add_test(NAME test_bench_scenes COMMAND apriltag_bench --check)
+
+# The detections on the benchmark scenes must match the reference, up to a
+# small corner tolerance. After an intended change of the detections,
+# regenerate the reference (from the build directory):
+#   test/apriltag_bench -i 1 -T 0 --save <source dir>/test/data/apriltag_bench_reference.txt
+add_test(NAME test_bench_detections
+         COMMAND apriltag_bench --verify data/apriltag_bench_reference.txt
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+)
