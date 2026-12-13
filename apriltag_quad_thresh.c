@@ -344,7 +344,11 @@ int quad_segment_maxima(apriltag_detector_t *td, zarray_t *cluster, struct line_
     double *errs = malloc(sizeof(double)*sz);
 
     for (int i = 0; i < sz; i++) {
-        fit_line(lfps, sz, (i + sz - ksz) % sz, (i + ksz) % sz, NULL, &errs[i], NULL);
+        // (i - ksz) and (i + ksz) wrapped to [0, sz) without a division
+        int i0 = i - ksz, i1 = i + ksz;
+        if (i0 < 0) i0 += sz;
+        if (i1 >= sz) i1 -= sz;
+        fit_line(lfps, sz, i0, i1, NULL, &errs[i], NULL);
     }
 
     // apply a low-pass filter to errs
@@ -381,8 +385,11 @@ int quad_segment_maxima(apriltag_detector_t *td, zarray_t *cluster, struct line_
         for (int iy = 0; iy < sz; iy++) {
             double acc = 0;
 
+            int k = iy - fsz / 2;
+            if (k < 0) k += sz;
             for (int i = 0; i < fsz; i++) {
-                acc += errs[(iy + i - fsz / 2 + sz) % sz] * f[i];
+                acc += errs[k] * f[i];
+                if (++k == sz) k = 0;
             }
             y[iy] = acc;
         }
@@ -397,7 +404,8 @@ int quad_segment_maxima(apriltag_detector_t *td, zarray_t *cluster, struct line_
     int nmaxima = 0;
 
     for (int i = 0; i < sz; i++) {
-        if (errs[i] > errs[(i+1)%sz] && errs[i] > errs[(i+sz-1)%sz]) {
+        int inext = i + 1 == sz ? 0 : i + 1, iprev = i == 0 ? sz - 1 : i - 1;
+        if (errs[i] > errs[inext] && errs[i] > errs[iprev]) {
             maxima[nmaxima] = i;
             maxima_errs[nmaxima] = errs[i];
             nmaxima++;
