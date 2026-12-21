@@ -49,3 +49,6 @@ endif()
 
 add_test(NAME test_quick_decode COMMAND test_quick_decode)
 
+add_executable(test_large_family test_large_family.c)
+target_link_libraries(test_large_family ${PROJECT_NAME})
+add_test(NAME test_large_family COMMAND test_large_family)

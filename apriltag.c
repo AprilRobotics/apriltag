@@ -33,6 +33,7 @@ either expressed or implied, of the Regents of The University of Michigan.
 #include "apriltag.h"
 
 #define _USE_MATH_DEFINES
+#include <limits.h>
 #include <math.h>
 #include <assert.h>
 #include <stdint.h>
@@ -166,7 +167,7 @@ static struct quad *quad_copy(struct quad *quad)
 struct quick_decode_result
 {
     uint64_t rcode;   // the queried code
-    uint16_t id;      // the tag ID (a small integer)
+    uint32_t id;      // the tag ID (a small integer)
     uint8_t hamming;  // how many errors corrected?
     uint8_t rotation; // number of rotations [0, 3]
 };
@@ -183,10 +184,10 @@ struct quick_decode
 
     // chunk_offsets is a map from chunk value to a range of locations in chunk_ids.
     // Together with chunk_ids, this allows a lookup of all codes matching a chunk value.
-    uint16_t* chunk_offsets[NUM_CHUNKS];
+    uint32_t* chunk_offsets[NUM_CHUNKS];
 
     // chunk_ids is an array of indices into the codes table
-    uint16_t* chunk_ids[NUM_CHUNKS];
+    uint32_t* chunk_ids[NUM_CHUNKS];
 
     int maxhamming;
     int ncodes;
@@ -209,7 +210,7 @@ static void quick_decode_uninit(apriltag_family_t *fam)
 static void quick_decode_init(apriltag_family_t *family, int maxhamming)
 {
     assert(family->impl == NULL);
-    assert(family->ncodes < 65536);
+    assert(family->ncodes <= INT_MAX);
 
     if (maxhamming > 3) {
         debug_print("\"maxhamming\" beyond 3 not supported\n");
@@ -237,12 +238,12 @@ static void quick_decode_init(apriltag_family_t *family, int maxhamming)
     }
 
     for (int i = 0; i < NUM_CHUNKS; i++) {
-        qd->chunk_offsets[i] = calloc(qd->capacity + 1, sizeof(uint16_t));
+        qd->chunk_offsets[i] = calloc(qd->capacity + 1, sizeof(uint32_t));
         if (!qd->chunk_offsets[i]) {
             debug_print("Memory allocation failed\n");
             goto fail;
         }
-        qd->chunk_ids[i] = calloc(qd->ncodes, sizeof(uint16_t));
+        qd->chunk_ids[i] = calloc(qd->ncodes, sizeof(uint32_t));
         if (!qd->chunk_ids[i]) {
             debug_print("Memory allocation failed\n");
             goto fail;
@@ -266,17 +267,17 @@ static void quick_decode_init(apriltag_family_t *family, int maxhamming)
     }
 
     // Populate ids
-    uint16_t *cursors[NUM_CHUNKS];
+    uint32_t *cursors[NUM_CHUNKS];
     memset(cursors, 0, sizeof(cursors));
     for (int i = 0; i < NUM_CHUNKS; i++) {
-        cursors[i] = malloc((qd->capacity + 1) * sizeof(uint16_t));
+        cursors[i] = malloc((qd->capacity + 1) * sizeof(uint32_t));
         if (cursors[i] == NULL) {
             debug_print("Memory allocation failed\n");
             for (int j = 0; j < NUM_CHUNKS; j++)
                 free(cursors[j]);
             goto fail;
         }
-        memcpy(cursors[i], qd->chunk_offsets[i], (qd->capacity + 1) * sizeof(uint16_t));
+        memcpy(cursors[i], qd->chunk_offsets[i], (qd->capacity + 1) * sizeof(uint32_t));
     }
 
     for (int i = 0; i < qd->ncodes; i++) {
@@ -314,7 +315,7 @@ static void quick_decode_codeword(apriltag_family_t *tf, uint64_t rcode,
             int end = qd->chunk_offsets[i][val + 1];
 
             for (int j = start; j < end; j++) {
-                uint16_t id = qd->chunk_ids[i][j];
+                uint32_t id = qd->chunk_ids[i][j];
                 uint64_t correct_code = tf->codes[id];
                 int hamming = popcount64(correct_code ^ rcode);
 
@@ -332,7 +333,7 @@ static void quick_decode_codeword(apriltag_family_t *tf, uint64_t rcode,
     }
 
     res->rcode = 0;
-    res->id = 65535;
+    res->id = UINT32_MAX;
     res->hamming = 255;
     res->rotation = 0;
 }
@@ -1549,4 +1550,3 @@ apriltag_detector_t *apriltag_detector_copy(apriltag_detector_t *src)
 
     return dst;
 }
-
