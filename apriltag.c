@@ -1096,6 +1096,16 @@ zarray_t *apriltag_detector_detect(apriltag_detector_t *td, image_u8_t *im_orig)
             ksz++;
 
         if (ksz > 1) {
+            if (quad_im == im_orig) {
+                // The filters below work in place. Without decimation, use a
+                // copy so that the caller's image, which is also used for
+                // decoding, is not modified.
+                quad_im = image_u8_create(im_orig->width, im_orig->height);
+                for (int y = 0; y < im_orig->height; y++) {
+                    memcpy(&quad_im->buf[y*quad_im->stride],
+                           &im_orig->buf[y*im_orig->stride], im_orig->width);
+                }
+            }
 
             if (td->quad_sigma > 0) {
                 // Apply a blur

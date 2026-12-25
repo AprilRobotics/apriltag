@@ -30,6 +30,17 @@ foreach(IMG IN LISTS TEST_IMAGE_NAMES)
     )
 endforeach()
 
+# The detector must not modify its input image
+add_executable(test_input_unchanged test_input_unchanged.c)
+target_link_libraries(test_input_unchanged ${PROJECT_NAME})
+
+foreach(IMG IN LISTS TEST_IMAGE_NAMES)
+    add_test(NAME test_input_unchanged_${IMG}
+             COMMAND $<TARGET_FILE:test_input_unchanged> data/${IMG}.jpg
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+endforeach()
+
 # Quick decode test
 file(GLOB COMMON_SRC "${CMAKE_SOURCE_DIR}/common/*.c")
 file(GLOB TAG_FILES "${CMAKE_SOURCE_DIR}/tag*.c")
