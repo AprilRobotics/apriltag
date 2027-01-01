@@ -68,7 +68,9 @@ detection_array_element_compare_function(const void *_a, const void *_b)
 int
 main(int argc, char *argv[])
 {
-    if (argc!=2) {
+    // optional second argument: test td->quad_gradient
+    const bool gradient = argc==3 && strcmp(argv[2], "gradient")==0;
+    if (argc!=2 && !gradient) {
         return EXIT_FAILURE;
     }
 
@@ -79,7 +81,7 @@ main(int argc, char *argv[])
     free(path_img);
 
     // load true detection
-    char* const path_det_true = format("%s.txt", argv[1]);
+    char* const path_det_true = format(gradient ? "%s_gradient.txt" : "%s.txt", argv[1]);
     FILE *fp = fopen(path_det_true, "r");
     if (fp == NULL) {
         return EXIT_FAILURE;
@@ -88,7 +90,8 @@ main(int argc, char *argv[])
 
     apriltag_detector_t *td = apriltag_detector_create();
     td->quad_decimate = 1;
-    td->refine_edges = false;
+    td->refine_edges = gradient;
+    td->quad_gradient = gradient;
     apriltag_family_t *tf = tag36h11_create();
     apriltag_detector_add_family(td, tf);
 
