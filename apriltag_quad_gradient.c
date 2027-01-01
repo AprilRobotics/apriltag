@@ -80,8 +80,6 @@ struct edge_line
     float x0, y0, x1, y1;
     float dx, dy; // unit vector
     float length;
-
-    int next; // next line in the same cell, or -1
 };
 
 struct edge_corner
@@ -91,11 +89,13 @@ struct edge_corner
     float gap;
 };
 
+// Lines sorted by cell, so that those in a row of cells are contiguous.
 struct line_index
 {
-    zarray_t *lines;
+    struct edge_line *lines;
+    int nlines;
     int w, h;
-    int *cells; // first line in each cell, or -1
+    int *cells; // first line in each cell, and nlines at the end
 };
 
 struct gradient_task
@@ -202,6 +202,37 @@ static float *blur(const image_u8_t *im, float sigma)
     return out;
 }
 
+// Marks the pixels in a row where the magnitude is a maximum in the direction
+// of the gradient, interpolating between the two nearest of the 8 neighbors.
+// Written without branches so that compilers can vectorize it.
+static void mark_edges(const float *restrict gx, const float *restrict gy, const float *restrict mag,
+                       int w, float min_mag, uint8_t *restrict is_edge)
+{
+    for (int x = 2; x < w - 2; x++) {
+        float ax = fabsf(gx[x]), ay = fabsf(gy[x]);
+        bool horizontal = ax > ay;
+        bool falling = gx[x]*gy[x] > 0;
+        float major = horizontal ? ax : ay;
+        float minor = horizontal ? ay : ax;
+
+        // always load all 8 neighbors, since a conditional load would
+        // prevent vectorization.
+        float n = mag[x-w], ne = mag[x-w+1], e = mag[x+1], se = mag[x+w+1];
+        float s = mag[x+w], sw = mag[x+w-1], west = mag[x-1], nw = mag[x-w-1];
+
+        float side0 = horizontal ? west : n;
+        float side1 = horizontal ? e : s;
+        float other0 = horizontal ? sw : ne;
+        float other1 = horizontal ? ne : sw;
+        float diagonal0 = falling ? nw : other0;
+        float diagonal1 = falling ? se : other1;
+
+        is_edge[x] = (mag[x] >= min_mag) &
+            (major*mag[x] >  (major - minor)*side0 + minor*diagonal0) &
+            (major*mag[x] >= (major - minor)*side1 + minor*diagonal1);
+    }
+}
+
 // Finds edge pixels and clusters them into lines.
 static struct edge_cluster *cluster_edges(const image_u8_t *im, float sigma, int *nclusters)
 {
@@ -237,21 +268,13 @@ static struct edge_cluster *cluster_edges(const image_u8_t *im, float sigma, int
     int *cluster_ids = malloc(sizeof(int)*w*h);
     memset(cluster_ids, -1, sizeof(int)*w*h);
 
+    uint8_t *is_edge = malloc(w);
     for (int y = 2; y < h - 2; y++) {
+        mark_edges(&gx[y*w], &gy[y*w], &mag[y*w], w, min_mag, is_edge);
+
         for (int x = 2; x < w - 2; x++) {
             int i = y*w + x;
-            if (mag[i] < min_mag)
-                continue;
-
-            // is this a maximum in the direction of the gradient?
-            // (interpolate between the two nearest of the 8 neighbors.)
-            bool horizontal = fabsf(gx[i]) > fabsf(gy[i]);
-            float slope = horizontal ? gy[i] / gx[i] : gx[i] / gy[i];
-            int side = horizontal ? 1 : w;
-            int diagonal = side + (slope > 0 ? 1 : -1)*(horizontal ? w : 1);
-            float a = fabsf(slope);
-            if (mag[i] < (1-a)*mag[i+side] + a*mag[i+diagonal] ||
-                mag[i] <= (1-a)*mag[i-side] + a*mag[i-diagonal])
+            if (!is_edge[x])
                 continue;
 
             if (n == alloc) {
@@ -280,6 +303,7 @@ static struct edge_cluster *cluster_edges(const image_u8_t *im, float sigma, int
     free(gx);
     free(gy);
     free(mag);
+    free(is_edge);
     free(cluster_ids);
 
     *nclusters = n;
@@ -326,30 +350,41 @@ static zarray_t *fit_edge_lines(const image_u8_t *im, float sigma)
     return lines;
 }
 
+static int line_cell(const struct line_index *index, const struct edge_line *line)
+{
+    int cx = iclamp(line->x0 / CELL_SIZE, 0, index->w - 1);
+    int cy = iclamp(line->y0 / CELL_SIZE, 0, index->h - 1);
+    return cy*index->w + cx;
+}
+
 static void line_index_init(struct line_index *index, zarray_t *lines, int w, int h)
 {
-    index->lines = lines;
+    index->nlines = zarray_size(lines);
+    index->lines = malloc(sizeof(struct edge_line)*(index->nlines + 1));
     index->w = w / CELL_SIZE + 1;
     index->h = h / CELL_SIZE + 1;
-    index->cells = malloc(sizeof(int)*index->w*index->h);
-    memset(index->cells, -1, sizeof(int)*index->w*index->h);
 
-    for (int i = 0; i < zarray_size(lines); i++) {
-        struct edge_line *line;
+    // counting sort
+    int ncells = index->w*index->h;
+    index->cells = calloc(ncells + 1, sizeof(int));
+    struct edge_line *line;
+    for (int i = 0; i < index->nlines; i++) {
         zarray_get_volatile(lines, i, &line);
-        int cx = iclamp(line->x0 / CELL_SIZE, 0, index->w - 1);
-        int cy = iclamp(line->y0 / CELL_SIZE, 0, index->h - 1);
-        line->next = index->cells[cy*index->w + cx];
-        index->cells[cy*index->w + cx] = i;
+        index->cells[line_cell(index, line)]++;
+    }
+    for (int i = 0; i < ncells; i++)
+        index->cells[i+1] += index->cells[i];
+    for (int i = index->nlines - 1; i >= 0; i--) {
+        zarray_get_volatile(lines, i, &line);
+        index->lines[--index->cells[line_cell(index, line)]] = *line;
     }
 }
 
 // Finds lines that could be the next side after line a, and where the corner
 // would be. Returns the number of corners, closest first.
-static int find_corners(struct line_index *index, int aid, bool reversed_border, struct edge_corner *corners)
+static int find_corners(const struct line_index *index, int aid, bool reversed_border, struct edge_corner *corners)
 {
-    struct edge_line *a;
-    zarray_get_volatile(index->lines, aid, &a);
+    const struct edge_line *a = &index->lines[aid];
 
     float sign = reversed_border ? -1 : 1;
     float range = fminf(80, 7 + 2*MAX_CORNER_GAP*a->length);
@@ -358,46 +393,50 @@ static int find_corners(struct line_index *index, int aid, bool reversed_border,
     int cy0 = iclamp((a->y1 - range) / CELL_SIZE, 0, index->h - 1);
     int cy1 = iclamp((a->y1 + range) / CELL_SIZE, 0, index->h - 1);
 
+    float max_agap = fmaxf(3, MAX_CORNER_GAP*a->length);
+    float min_agap = -2.5f - .06f*a->length;
+
     int ncorners = 0;
     for (int cy = cy0; cy <= cy1; cy++) {
-        for (int cx = cx0; cx <= cx1; cx++) {
-            struct edge_line *b;
-            for (int bid = index->cells[cy*index->w + cx]; bid >= 0; bid = b->next) {
-                zarray_get_volatile(index->lines, bid, &b);
+        int end = index->cells[cy*index->w + cx1 + 1];
+        for (int bid = index->cells[cy*index->w + cx0]; bid < end; bid++) {
+            const struct edge_line *b = &index->lines[bid];
 
-                // sine of the angle between the sides
-                float turn = sign*(a->dx*b->dy - a->dy*b->dx);
-                if (turn < 0.26f)
-                    continue;
+            // sine of the angle between the sides
+            float turn = sign*(a->dx*b->dy - a->dy*b->dx);
 
-                if (b->length < .08f*a->length || b->length > 12*a->length)
-                    continue;
+            // distance from the end of a to the corner, and from the corner
+            // to the start of b, both multiplied by turn. Negative if the
+            // lines cross.
+            float ex = b->x0 - a->x1, ey = b->y0 - a->y1;
+            float agap = sign*(ex*b->dy - ey*b->dx);
+            float bgap = sign*(ey*a->dx - ex*a->dy);
 
-                // distance from the end of a to the corner, and from the corner
-                // to the start of b. Negative if the lines cross.
-                float ex = b->x0 - a->x1, ey = b->y0 - a->y1;
-                float agap = sign*(ex*b->dy - ey*b->dx) / turn;
-                float bgap = sign*(ey*a->dx - ex*a->dy) / turn;
-                if (agap > fmaxf(3, MAX_CORNER_GAP*a->length) || agap < -2.5f - .06f*a->length ||
-                    bgap > fmaxf(3, MAX_CORNER_GAP*b->length) || bgap < -2.5f - .06f*b->length)
-                    continue;
+            // Few lines pass. This is the inner loop, so use a single branch.
+            if ((turn < 0.26f) | (agap > max_agap*turn) | (agap < min_agap*turn) |
+                (b->length < .08f*a->length) | (b->length > 12*a->length))
+                continue;
 
-                struct edge_corner corner = {
-                    .line = bid, .x = a->x1 + agap*a->dx, .y = a->y1 + agap*a->dy,
-                    .gap = fabsf(agap) + fabsf(bgap)
-                };
+            agap /= turn;
+            bgap /= turn;
+            if (bgap > fmaxf(3, MAX_CORNER_GAP*b->length) || bgap < -2.5f - .06f*b->length)
+                continue;
 
-                // insertion sort; the last one falls off when we're full.
-                int pos = ncorners;
-                while (pos > 0 && corners[pos-1].gap > corner.gap)
-                    pos--;
-                if (pos == MAX_CORNERS)
-                    continue;
-                if (ncorners < MAX_CORNERS)
-                    ncorners++;
-                memmove(&corners[pos+1], &corners[pos], sizeof(struct edge_corner)*(ncorners - 1 - pos));
-                corners[pos] = corner;
-            }
+            struct edge_corner corner = {
+                .line = bid, .x = a->x1 + agap*a->dx, .y = a->y1 + agap*a->dy,
+                .gap = fabsf(agap) + fabsf(bgap)
+            };
+
+            // insertion sort; the last one falls off when we're full.
+            int pos = ncorners;
+            while (pos > 0 && corners[pos-1].gap > corner.gap)
+                pos--;
+            if (pos == MAX_CORNERS)
+                continue;
+            if (ncorners < MAX_CORNERS)
+                ncorners++;
+            memmove(&corners[pos+1], &corners[pos], sizeof(struct edge_corner)*(ncorners - 1 - pos));
+            corners[pos] = corner;
         }
     }
 
@@ -405,13 +444,12 @@ static int find_corners(struct line_index *index, int aid, bool reversed_border,
 }
 
 // Given four corners, output a quad if enough of its outline is an edge.
-static void add_quad(struct gradient_task *task, zarray_t *lines, struct edge_corner *corners[4], bool reversed_border)
+static void add_quad(struct gradient_task *task, const struct line_index *index, struct edge_corner *corners[4], bool reversed_border)
 {
     float perimeter = 0, covered = 0, area = 0;
     for (int i = 0; i < 4; i++) {
         struct edge_corner *a = corners[i], *b = corners[(i+1) & 3];
-        struct edge_line *line;
-        zarray_get_volatile(lines, a->line, &line);
+        const struct edge_line *line = &index->lines[a->line];
 
         float length = hypotf(b->x - a->x, b->y - a->y);
         if (line->length < 0.3f*length)
@@ -442,9 +480,9 @@ static void add_quad(struct gradient_task *task, zarray_t *lines, struct edge_co
     pthread_mutex_unlock(&task->td->mutex);
 }
 
-static void find_quads(struct gradient_task *task, struct line_index *index, bool reversed_border)
+static void find_quads(struct gradient_task *task, const struct line_index *index, bool reversed_border)
 {
-    int n = zarray_size(index->lines);
+    int n = index->nlines;
     struct edge_corner (*corners)[MAX_CORNERS] = malloc(sizeof(*corners)*(n + 1));
     int *ncorners = malloc(sizeof(int)*(n + 1));
 
@@ -475,7 +513,7 @@ static void find_quads(struct gradient_task *task, struct line_index *index, boo
                         struct edge_corner *loop[4] = {
                             &corners[a][i], &corners[b][j], &corners[c][k], &corners[d][l]
                         };
-                        add_quad(task, index->lines, loop, reversed_border);
+                        add_quad(task, index, loop, reversed_border);
                     }
                 }
             }
@@ -495,14 +533,15 @@ static void do_gradient_task(void *p)
 
     struct line_index index;
     line_index_init(&index, lines, task->im->width, task->im->height);
+    zarray_destroy(lines);
 
     if (task->normal_border)
         find_quads(task, &index, false);
     if (task->reversed_border)
         find_quads(task, &index, true);
 
+    free(index.lines);
     free(index.cells);
-    zarray_destroy(lines);
 }
 
 // average each 2x2 block.
