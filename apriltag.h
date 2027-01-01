@@ -165,6 +165,13 @@ struct apriltag_detector
     // detection process. (Somewhat slow).
     bool debug;
 
+    // When true, find quads using image gradients instead of an adaptive
+    // threshold. Detects more tags, particularly in shadows, and is best
+    // used with quad_decimate = 1. qtp is ignored.
+    //
+    // The default value is false.
+    bool quad_gradient;
+
     struct apriltag_quad_thresh_params qtp;
 
     ///////////////////////////////////////////////////////////////

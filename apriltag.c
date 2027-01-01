@@ -70,6 +70,7 @@ static inline long int random(void)
 #define APRILTAG_U64_ONE ((uint64_t) 1)
 
 extern zarray_t *apriltag_quad_thresh(apriltag_detector_t *td, image_u8_t *im);
+extern zarray_t *apriltag_quad_gradient(apriltag_detector_t *td, image_u8_t *im);
 
 // Regresses a model of the form:
 // intensity(x,y) = C0*x + C1*y + CC2
@@ -392,6 +393,7 @@ apriltag_detector_t *apriltag_detector_create()
     td->tp = timeprofile_create();
 
     td->refine_edges = true;
+    td->quad_gradient = false;
     td->decode_sharpening = 0.25;
 
 
@@ -1129,7 +1131,8 @@ zarray_t *apriltag_detector_detect(apriltag_detector_t *td, image_u8_t *im_orig)
     if (td->debug)
         image_u8_write_pnm(quad_im, "debug_preprocess.pnm");
 
-    zarray_t *quads = apriltag_quad_thresh(td, quad_im);
+    zarray_t *quads = td->quad_gradient ? apriltag_quad_gradient(td, quad_im)
+                                        : apriltag_quad_thresh(td, quad_im);
 
     // adjust centers of pixels so that they correspond to the
     // original full-resolution image.

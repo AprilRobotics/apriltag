@@ -35,7 +35,7 @@ file(GLOB COMMON_SRC "${CMAKE_SOURCE_DIR}/common/*.c")
 file(GLOB TAG_FILES "${CMAKE_SOURCE_DIR}/tag*.c")
 file(GLOB ARUCO_FILES "${CMAKE_SOURCE_DIR}/aruco/tag*.c")
 
-add_executable(test_quick_decode test_quick_decode.c "${CMAKE_SOURCE_DIR}/apriltag_quad_thresh.c" ${COMMON_SRC} ${TAG_FILES} ${ARUCO_FILES})
+add_executable(test_quick_decode test_quick_decode.c "${CMAKE_SOURCE_DIR}/apriltag_quad_thresh.c" "${CMAKE_SOURCE_DIR}/apriltag_quad_gradient.c" ${COMMON_SRC} ${TAG_FILES} ${ARUCO_FILES})
 target_include_directories(test_quick_decode PRIVATE "${CMAKE_SOURCE_DIR}")
 
 if (UNIX)
