@@ -19,6 +19,10 @@ foreach(IMG IN LISTS TEST_IMAGE_NAMES)
              COMMAND $<TARGET_FILE:test_detection> data/${IMG}
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+    add_test(NAME test_detection_gradient_${IMG}
+             COMMAND $<TARGET_FILE:test_detection> data/${IMG} gradient
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 endforeach()
 
 # Add pose estimation tests for each image
